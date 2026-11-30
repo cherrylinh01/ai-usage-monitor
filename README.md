@@ -18,6 +18,8 @@ Gemini (Chrome + userscript) ──►        │   (ảnh 3 màu)  (lớp đen/
 
 > 🤖 **Thêm ChatGPT / đổi giữa các AI: [docs/HUONG_DAN_CHATGPT.md](docs/HUONG_DAN_CHATGPT.md)** – đổi nhanh bằng `python manage.py use claude chatgpt`.
 >
+> 🧪 **Nhờ người khác test ChatGPT: [docs/HUONG_DAN_TEST_CHATGPT.md](docs/HUONG_DAN_TEST_CHATGPT.md)** (không cần thẻ).
+>
 > 📋 **Báo cáo tổng kết (kiến trúc, chi tiết kết nối, kết quả kiểm thử): [docs/BAO_CAO_TONG_KET.md](docs/BAO_CAO_TONG_KET.md)**
 >
 > 🐧 **Linux: làm theo [docs/HUONG_DAN_LINUX.md](docs/HUONG_DAN_LINUX.md)** (systemd người dùng, BlueZ, xử lý sự cố).

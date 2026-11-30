@@ -5,7 +5,8 @@ usage mà chính Codex dùng cho lệnh /status. Đây là endpoint NỘI BỘ, 
 khi đó thẻ hiện số cũ kèm dấu "!" thay vì bị lỗi.
 
   python fetch_chatgpt.py          lấy + in kết quả đã rút gọn
-  python fetch_chatgpt.py --raw    in JSON gốc (để gỡ lỗi khi OpenAI đổi định dạng)
+  python fetch_chatgpt.py --raw    in JSON gốc (để gỡ lỗi khi OpenAI đổi định dạng; CÓ THỂ chứa email/mã tài khoản)
+  python fetch_chatgpt.py --shape  in JSON gốc đã che chuỗi (chỉ giữ cấu trúc + số) -> an toàn để gửi cho người khác
 
 Token không bao giờ được in ra hay ghi lại; file auth.json chỉ được ĐỌC, không bao giờ ghi.
 """
@@ -122,7 +123,19 @@ def get_chatgpt_usage() -> dict:
         return {"plan": None, "session": empty, "weekly": dict(empty), "fetched_at": None, "stale": True}
 
 
+def mask(value):
+    """Che mọi chuỗi (email, id, tên...) nhưng giữ khoá, số, true/false -> đủ để gỡ lỗi định dạng."""
+    if isinstance(value, dict):
+        return {k: mask(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [mask(v) for v in value]
+    return "<chuỗi>" if isinstance(value, str) else value
+
+
 if __name__ == "__main__":
+    if "--shape" in sys.argv:
+        print(json.dumps(mask(fetch_raw_usage(read_auth())), indent=2, ensure_ascii=False))
+        sys.exit()
     if "--raw" in sys.argv:
         print(json.dumps(fetch_raw_usage(read_auth()), indent=2, ensure_ascii=False))
         sys.exit()
