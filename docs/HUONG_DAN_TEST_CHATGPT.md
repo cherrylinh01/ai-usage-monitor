@@ -24,7 +24,7 @@ git clone https://github.com/cherrylinh01/ai-usage-monitor.git
 cd ai-usage-monitor
 python3 manage.py setup          # Windows: py -3 manage.py setup
 ```
-(Nếu repo hỏi đăng nhập GitHub: nhờ chủ dự án thêm bạn làm collaborator, hoặc dùng bản zip họ gửi.)
+(Repo công khai nên clone không cần đăng nhập GitHub.)
 
 ## Bước 3 – Cài Codex CLI và đăng nhập ChatGPT
 ```bash
