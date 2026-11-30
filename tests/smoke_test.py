@@ -191,6 +191,45 @@ def main() -> int:
     r = run([PY, "run_offline.py"], proj)
     check(r.returncode == 0 and sent() == before + 1, "cùng cặp, số liệu y hệt -> không gửi lại")
 
+    # ---------- 7. fetch_chatgpt qua server giả (đường HTTP thật, không cần tài khoản) ----------
+    print("\n7. fetch_chatgpt end-to-end với server ChatGPT giả")
+    (proj / "e2e_chatgpt.py").write_text(r'''
+import base64, json, os, sys, tempfile, threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+seen = {}
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        seen["auth"] = self.headers.get("Authorization"); seen["acct"] = self.headers.get("ChatGPT-Account-Id")
+        body = json.dumps({"plan_type": "pro", "rate_limit": {
+            "primary_window": {"used_percent": 7.2, "limit_window_seconds": 18000, "reset_after_seconds": 7200},
+            "secondary_window": {"used_percent": 40, "limit_window_seconds": 604800, "reset_after_seconds": 200000}}}).encode()
+        self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+srv = HTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+def b64(d): return base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()
+jwt = f"{b64({'alg': 'none'})}.{b64({'exp': 4102444800})}.x"          # hết hạn năm 2100
+home = Path(tempfile.mkdtemp()); (home / "auth.json").write_text(json.dumps(
+    {"OPENAI_API_KEY": None, "tokens": {"access_token": jwt, "refresh_token": "r", "account_id": "acct-123"}}))
+os.environ["CODEX_HOME"] = str(home)
+import fetch_chatgpt as f
+f.USAGE_URL = f"http://127.0.0.1:{srv.server_port}/backend-api/wham/usage"
+f.CACHE_FILE = home / "chatgpt.json"
+r = f.get_chatgpt_usage()
+ok = (r["plan"] == "PRO" and r["session"]["percent"] == 7 and r["weekly"]["percent"] == 40 and not r["stale"]
+      and seen.get("auth") == "Bearer " + jwt and seen.get("acct") == "acct-123")
+# token hết hạn -> không gọi mạng, dùng cache + stale
+(home / "auth.json").write_text(json.dumps({"tokens": {"access_token": f"{b64({})}.{b64({'exp': 1})}.x"}}))
+r2 = f.get_chatgpt_usage()
+ok = ok and r2["stale"] and r2["plan"] == "PRO"
+print("E2E_OK" if ok else f"E2E_FAIL {r} {r2} {seen}")
+''', encoding="utf-8")
+    r = run([PY, "e2e_chatgpt.py"], proj)
+    check("E2E_OK" in r.stdout, "gọi API ChatGPT giả: đúng header, đúng số; token hết hạn -> dùng cache (stale)",
+          (r.stdout + r.stderr).strip()[-200:])
+
     shutil.rmtree(tmp, ignore_errors=True)
     failed = [n for ok, n in results if not ok]
     print(f"\nKẾT QUẢ: {len(results) - len(failed)}/{len(results)} đạt" + (f" | LỖI: {failed}" if failed else " ✅"))

@@ -25,6 +25,14 @@ jobs:
       - name: "2. Kiểm thử tự động (smoke test)"
         run: .venv/bin/python tests/smoke_test.py
 
+      - name: "2b. Cài Codex CLI thật (kiểm tra lệnh cài trong hướng dẫn ChatGPT)"
+        run: |
+          npm install -g @openai/codex
+          codex --version
+          codex login --help | head -15
+          ls ~/.codex 2>/dev/null || echo "(chưa đăng nhập nên chưa có ~/.codex/auth.json – đúng như dự kiến)"
+          .venv/bin/python fetch_chatgpt.py 2>&1 | head -3 || true
+
       - name: "3. send_ble: máy không có Bluetooth -> phải báo lỗi êm, không crash"
         run: .venv/bin/python -c "import send_ble, logging; logging.basicConfig(level=logging.INFO); ok = send_ble.send(bytes(4736), bytes(4736), refresh_wait=0); print('send() trả về', ok); assert ok is False"
 
