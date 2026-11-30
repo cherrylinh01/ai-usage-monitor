@@ -1,10 +1,12 @@
-"""Vẽ giao diện 296x128 (Claude | Gemini) từ cache/*.json -> preview.png (3 màu: trắng/đen/đỏ)."""
+"""Vẽ giao diện 296x128 (2 cột, chọn 2 trong Claude / Gemini / ChatGPT) từ cache/*.json -> preview.png (3 màu: trắng/đen/đỏ)."""
 import json
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
+
+from display_config import shown_ais
 
 ROOT = Path(__file__).resolve().parent
 FONT_PATH = ROOT / "fonts" / "PressStart2P-Regular.ttf"
@@ -56,6 +58,24 @@ GEMINI_ICON = """
 .......#.......
 """
 
+CHATGPT_ICON = """
+.....#####.....
+...##.....##...
+..#....#....#..
+.#....###....#.
+.#...#...#...#.
+#...#.....#...#
+#..#...#...#..#
+#..#..###..#..#
+#..#...#...#..#
+#...#.....#...#
+.#...#...#...#.
+.#....###....#.
+..#....#....#..
+...##.....##...
+.....#####.....
+"""
+
 RESET_ICON = """
 .###.#.
 #...##.
@@ -74,6 +94,14 @@ def draw_icon(d: ImageDraw.ImageDraw, x: int, y: int, art: str, color) -> None:
             if ch == "#":
                 d.point((x + col, y + row), fill=color)
 
+
+# ---------- Chọn AI hiển thị ----------
+# Tên -> (nhãn trên thẻ, icon, màu icon, số ký tự tối đa của nhãn gói). Thứ tự trong "show" = thứ tự trái -> phải.
+PROVIDERS = {
+    "claude": ("CLAUDE", CLAUDE_ICON, RED, 5),
+    "gemini": ("GEMINI", GEMINI_ICON, BLACK, 5),
+    "chatgpt": ("CHATGPT", CHATGPT_ICON, BLACK, 4),
+}
 
 # ---------- Dữ liệu ----------
 def load(name: str) -> dict | None:
@@ -140,13 +168,13 @@ def draw_badge(d, x_right: int, y: int, text: str) -> None:
 
 
 def draw_column(d, x0: int, name: str, icon: str, icon_color, data: dict | None,
-                default_plan: str | None = None) -> None:
+                default_plan: str | None = None, plan_chars: int = 5) -> None:
     d.rounded_rectangle((x0 + 2, 2, x0 + 145, 125), radius=6, outline=BLACK, width=2)
     draw_icon(d, x0 + 8, 6, icon, icon_color)
     d.text((x0 + 28, 10), name, font=F8, fill=BLACK)
     plan = (data or {}).get("plan") or default_plan
     if plan:
-        draw_badge(d, x0 + 127, 10, plan[:5])  # tối đa 5 ký tự để không đè lên tên
+        draw_badge(d, x0 + 127, 10, plan[:plan_chars])  # giới hạn ký tự để không đè lên tên
     if is_stale(data):
         d.text((x0 + 130, 10), "!", font=F8, fill=RED)
     d.line((x0 + 6, 24, x0 + 141, 24), fill=BLACK)
@@ -155,30 +183,36 @@ def draw_column(d, x0: int, name: str, icon: str, icon_color, data: dict | None,
     draw_row(d, x0, 76, "7D", data.get("weekly"))
 
 
-def render(claude: dict | None, gemini: dict | None) -> Image.Image:
+def render(claude: dict | None, gemini: dict | None, chatgpt: dict | None = None,
+           show: list[str] | None = None) -> Image.Image:
+    """Vẽ đúng 2 cột theo `show` (mặc định đọc từ config.toml)."""
+    show = show or shown_ais()
+    data = {"claude": claude, "gemini": gemini, "chatgpt": chatgpt}
     img = Image.new("RGB", (W, H), WHITE)
     d = ImageDraw.Draw(img)
     d.fontmode = "1"  # TẮT khử răng cưa: chỉ đen/trắng/đỏ, không pixel xám
-    draw_column(d, 0, "CLAUDE", CLAUDE_ICON, RED, claude)
-    draw_column(d, 148, "GEMINI", GEMINI_ICON, BLACK, gemini, default_plan=GEMINI_PLAN)
+    for x0, key in zip((0, 148), show):
+        name, icon, color, plan_chars = PROVIDERS[key]
+        draw_column(d, x0, name, icon, color, data[key],
+                    default_plan=GEMINI_PLAN if key == "gemini" else None, plan_chars=plan_chars)
     return img
 
 
-def demo_data() -> tuple[dict, dict]:
+def demo_data() -> tuple[dict, dict, dict]:
     """Dữ liệu giả để thử màu đỏ và trường hợp 100%."""
     now = datetime.now(timezone.utc)
     soon, later = (now + timedelta(hours=3)).isoformat(), (now + timedelta(days=3)).isoformat()
     def make(s, w):
         return {"session": {"percent": s, "resets_at": soon}, "weekly": {"percent": w, "resets_at": later},
                 "fetched_at": now.isoformat(), "stale": False}
-    claude, gemini = make(85, 38), make(100, 52)
-    claude["plan"], gemini["plan"] = "MAX20", "ULTRA"   # thử nhãn dài nhất
-    return claude, gemini
+    claude, gemini, chatgpt = make(85, 38), make(100, 52), make(24, 61)
+    claude["plan"], gemini["plan"], chatgpt["plan"] = "MAX20", "ULTRA", "PLUS"   # thử nhãn dài nhất
+    return claude, gemini, chatgpt
 
 
 if __name__ == "__main__":
-    claude, gemini = demo_data() if "--demo" in sys.argv else (load("claude"), load("gemini"))
-    img = render(claude, gemini)
+    claude, gemini, chatgpt = demo_data() if "--demo" in sys.argv else (load("claude"), load("gemini"), load("chatgpt"))
+    img = render(claude, gemini, chatgpt)
     img.save(ROOT / "preview.png")
     img.resize((W * 3, H * 3), Image.NEAREST).save(ROOT / "preview_x3.png")
     colors = sorted(c for _, c in img.getcolors(maxcolors=4096))

@@ -45,11 +45,12 @@ def summary(data: dict | None) -> str:
     return f"{data.get('plan')} 5H {s.get('percent')}% 7D {w.get('percent')}%{stale}"
 
 
-def display_state(claude: dict | None, gemini: dict | None) -> dict:
+def display_state(show: list[str], datas: dict) -> dict:
     """Những gì thẻ SẼ hiển thị (sau khi render xử lý: cửa sổ đã reset -> 0%, giờ làm tròn phút...)."""
     import render
     state = {}
-    for name, data in (("claude", claude), ("gemini", gemini)):
+    for name in show:
+        data = datas.get(name)
         data = data or {}
         state[name] = {"plan": data.get("plan"), "stale": render.is_stale(data)}
         for key in ("session", "weekly"):
@@ -64,6 +65,8 @@ def change_reason(prev: dict | None, now: dict) -> str | None:
     import render
     if not prev:
         return "chưa có ảnh nào trên thẻ"
+    if list(prev) != list(now):
+        return f"đổi cặp AI hiển thị: {' + '.join(prev)} -> {' + '.join(now)}"
     for name, n in now.items():
         p = prev.get(name) or {}
         if p.get("plan") != n["plan"]:
@@ -99,11 +102,18 @@ def run(force: bool, use_ble: bool) -> int:
     import render
     from fetch_claude import get_claude_usage
 
-    claude = get_claude_usage()        # gọi API (tự làm mới token nếu cần); lỗi -> dùng cache
-    gemini = render.load("gemini")     # do userscript + gemini_receiver.py cập nhật
-    log.info("Claude: %s | Gemini: %s", summary(claude), summary(gemini))
+    show = render.shown_ais()          # 2 AI đang hiển thị (config.toml [display] show) – chỉ lấy dữ liệu của 2 AI này
+    datas: dict = {}
+    if "claude" in show:
+        datas["claude"] = get_claude_usage()       # gọi API (tự làm mới token nếu cần); lỗi -> dùng cache
+    if "gemini" in show:
+        datas["gemini"] = render.load("gemini")    # do userscript + gemini_receiver.py cập nhật
+    if "chatgpt" in show:
+        from fetch_chatgpt import get_chatgpt_usage
+        datas["chatgpt"] = get_chatgpt_usage()     # token Codex CLI; lỗi -> dùng cache
+    log.info("Hiển thị: %s", " | ".join(f"{n}: {summary(datas[n])}" for n in show))
 
-    img = render.render(claude, gemini)
+    img = render.render(datas.get("claude"), datas.get("gemini"), datas.get("chatgpt"), show)
     img.save(ROOT / "preview.png")
     black, red = planes.split_planes(img)
     black_bytes = planes.pack(black, planes.BLACK_BIT_IS_1)
@@ -113,7 +123,7 @@ def run(force: bool, use_ble: bool) -> int:
 
     # Màn E-ink 3 màu tốn pin nhất lúc refresh -> chỉ gửi khi thay đổi ĐÁNG KỂ so với ảnh đang trên thẻ.
     digest = hashlib.sha256(black_bytes + red_bytes).hexdigest()
-    state = display_state(claude, gemini)
+    state = display_state(show, datas)
     last = load_last_sent()
     if force:
         reason = "--force"

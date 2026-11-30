@@ -9,3 +9,8 @@ port = 8765
 # Không bắt buộc. Mặc định tự tìm thẻ có tên bắt đầu bằng "NRF_EPD" / "NRF EPD" (gần nhất).
 # name_prefix = "NRF_EPD_5119"   # chỉ định đúng 1 thẻ nếu nhà có nhiều thẻ
 # address = ""                   # hoặc địa chỉ cố định (Windows: MAC; macOS: UUID riêng của máy)
+
+[display]
+# Chọn ĐÚNG 2 trong 3 AI hiển thị trên thẻ (trái -> phải): "claude", "gemini", "chatgpt".
+# Đổi nhanh bằng lệnh:  python manage.py use claude chatgpt   (không cần sửa tay file này)
+show = ["claude", "gemini"]

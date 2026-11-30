@@ -1,6 +1,6 @@
 # AI Usage Monitor (thẻ E-ink 2.9")
 
-Hiển thị **% hạn mức đã dùng** và **giờ reset** của **Claude** và **Gemini** (phiên 5 giờ + tuần)
+Hiển thị **% hạn mức đã dùng** và **giờ reset** của **2 trong 3 AI: Claude, Gemini, ChatGPT** (phiên 5 giờ + tuần)
 trên thẻ giá điện tử E-ink 3 màu 296×128 (firmware `NRF EPD`), gửi ảnh qua Bluetooth LE.
 
 ```
@@ -16,6 +16,8 @@ Gemini (Chrome + userscript) ──►        │   (ảnh 3 màu)  (lớp đen/
 
 ## Cài trên máy mới
 
+> 🤖 **Thêm ChatGPT / đổi giữa các AI: [docs/HUONG_DAN_CHATGPT.md](docs/HUONG_DAN_CHATGPT.md)** – đổi nhanh bằng `python manage.py use claude chatgpt`.
+>
 > 📋 **Báo cáo tổng kết (kiến trúc, chi tiết kết nối, kết quả kiểm thử): [docs/BAO_CAO_TONG_KET.md](docs/BAO_CAO_TONG_KET.md)**
 >
 > 🐧 **Linux: làm theo [docs/HUONG_DAN_LINUX.md](docs/HUONG_DAN_LINUX.md)** (systemd người dùng, BlueZ, xử lý sự cố).
@@ -56,6 +58,7 @@ không ghi nhầm mẫu request của tài khoản khác.
 
 | Việc | Lệnh |
 |---|---|
+| Chọn 2 AI hiển thị trên thẻ | `python manage.py use claude chatgpt` (xem hiện tại: `python manage.py use`) |
 | Kiểm tra mọi thứ | `python manage.py status` |
 | Chạy 1 vòng (không gửi BLE) | `python main.py --no-ble` |
 | Xem trước ảnh | mở `preview.png` |
@@ -71,6 +74,8 @@ không ghi nhầm mẫu request của tài khoản khác.
 
 | File | Vai trò |
 |---|---|
+| `fetch_chatgpt.py` | Đọc token Codex CLI (`~/.codex/auth.json`), gọi endpoint usage của ChatGPT |
+| `display_config.py` | Đọc/ghi `[display] show` – 2 AI nào hiện trên thẻ |
 | `fetch_claude.py` | Đọc token Claude Code (Keychain/macOS, `~/.claude/.credentials.json`/Windows), gọi API usage, tự làm mới token bằng `claude doctor` |
 | `gemini_userscript.js` | Userscript Tampermonkey: bắt & phát lại truy vấn `executeQuery` của trang Hạn mức |
 | `gemini_receiver.py` | Server `127.0.0.1` nhận số liệu từ userscript → `cache/gemini.json` |

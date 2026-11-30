@@ -3,6 +3,7 @@
   python manage.py setup                    cài lần đầu: .venv + thư viện + config.toml (khoá mới)
   python manage.py status                   kiểm tra từng thành phần có hoạt động không
   python manage.py switch-account [claude|gemini|all]   đổi tài khoản
+  python manage.py use [claude|gemini|chatgpt] [..]   chọn 2 AI hiển thị trên thẻ (không tham số = xem hiện tại)
   python manage.py new-key                  tạo khoá bí mật mới cho server Gemini
   python manage.py install-tasks | uninstall-tasks | run-now   chạy tự động (Windows: Task Scheduler, macOS: launchd, Linux: systemd user)
 
@@ -13,6 +14,7 @@ import os
 import platform
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -84,7 +86,6 @@ def cmd_setup(_args) -> None:
         try:
             venv.create(VENV_DIR, with_pip=True)
         except (subprocess.CalledProcessError, ImportError):
-            import shutil
             shutil.rmtree(VENV_DIR, ignore_errors=True)
             sys.exit("Không tạo được .venv." + (
                 " Debian/Ubuntu: sudo apt install python3-venv  (rồi chạy lại setup)." if IS_LINUX else ""))
@@ -139,32 +140,50 @@ def cmd_status(_args) -> None:
     else:
         check(False, "config.toml tồn tại", "python manage.py setup")
 
-    print("\nClaude")
     sys.path.insert(0, str(ROOT))
-    try:
-        import fetch_claude as fc
-        oauth = fc.read_oauth()
-        exp = datetime.fromtimestamp(oauth.get("expiresAt", 0) / 1000)
-        check(True, f"Đã đăng nhập Claude Code – gói {fc.plan_label(oauth)}, "
-                    f"token hạn {exp:%H:%M %d/%m} (tự làm mới khi cần)")
-        check(fc.find_claude() is not None, "Tìm thấy lệnh 'claude' (để làm mới token)", "cài lại Claude Code")
-    except Exception as e:  # noqa: BLE001 – chỉ để báo cáo
-        check(False, f"Chưa đọc được đăng nhập Claude Code ({type(e).__name__})", "chạy: claude  rồi đăng nhập")
+    from display_config import shown_ais
+    show = shown_ais()
+    print(f"\nThẻ đang hiển thị: {' + '.join(n.upper() for n in show)}   (đổi bằng: {venv_cmd('manage.py', 'use', '<ai>', '<ai>')})")
 
-    print("\nGemini")
-    port = cfg.get("port", 8765)
-    check(port_open(port), f"Server gemini_receiver.py đang chạy (cổng {port})", venv_cmd("gemini_receiver.py"))
+    if "claude" in show:
+        print("\nClaude")
+        try:
+            import fetch_claude as fc
+            oauth = fc.read_oauth()
+            exp = datetime.fromtimestamp(oauth.get("expiresAt", 0) / 1000)
+            check(True, f"Đã đăng nhập Claude Code – gói {fc.plan_label(oauth)}, "
+                        f"token hạn {exp:%H:%M %d/%m} (tự làm mới khi cần)")
+            check(fc.find_claude() is not None, "Tìm thấy lệnh 'claude' (để làm mới token)", "cài lại Claude Code")
+        except Exception as e:  # noqa: BLE001 – chỉ để báo cáo
+            check(False, f"Chưa đọc được đăng nhập Claude Code ({type(e).__name__})", "chạy: claude  rồi đăng nhập")
+
+    if "gemini" in show:
+        print("\nGemini")
+        port = cfg.get("port", 8765)
+        check(port_open(port), f"Server gemini_receiver.py đang chạy (cổng {port})", venv_cmd("gemini_receiver.py"))
+
+    if "chatgpt" in show:
+        print("\nChatGPT")
+        try:
+            import fetch_chatgpt as fg
+            tokens = fg.read_auth()
+            exp = fg.jwt_claims(tokens["access_token"]).get("exp")
+            when = f"hạn {datetime.fromtimestamp(exp):%H:%M %d/%m}" if exp else "không rõ hạn"
+            check(not exp or exp > datetime.now().timestamp(),
+                  f"Đã đăng nhập Codex CLI (ChatGPT), token {when}", "mở Codex CLI một lần: codex")
+        except Exception as e:  # noqa: BLE001
+            check(False, f"Chưa đọc được đăng nhập Codex CLI ({type(e).__name__})", "cài Codex CLI, chạy: codex login")
 
     print("\nDữ liệu cache")
     import json
-    for name, max_h in (("claude", 1), ("gemini", 2)):
+    for name, max_h in ((n, 2 if n == "gemini" else 1) for n in show):
         f = CACHE_DIR / f"{name}.json"
         data = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
         text, hours = age_text(data.get("fetched_at"))
         s, w = data.get("session") or {}, data.get("weekly") or {}
         detail = f"{data.get('plan')} 5H {s.get('percent')}% 7D {w.get('percent')}%" if data else ""
-        fix = (venv_cmd("fetch_claude.py") if name == "claude"
-               else "mở 1 tab Gemini (userscript tự cập nhật mỗi 30 phút)")
+        fix = ("mở 1 tab Gemini (userscript tự cập nhật mỗi 30 phút)" if name == "gemini"
+               else venv_cmd(f"fetch_{name}.py"))
         check(hours <= max_h, f"{name}.json cập nhật {text}  {detail}", fix)
 
     if IS_WIN:
@@ -560,6 +579,32 @@ def cmd_run_now(_args) -> None:
     _win_run_now() if IS_WIN else _mac_run_now() if IS_MAC else _linux_run_now() if IS_LINUX else sys.exit("Hệ điều hành này chưa được hỗ trợ.")
 
 
+def cmd_use(args) -> None:
+    sys.path.insert(0, str(ROOT))
+    import display_config as dc
+    if not args.ais:
+        print(f"Đang hiển thị: {' + '.join(dc.shown_ais())}")
+        print("Đổi bằng:  " + venv_cmd("manage.py", "use", "claude", "chatgpt") + "   (các AI: " + ", ".join(dc.ALL_AIS) + ")")
+        return
+    show = [a.lower() for a in args.ais]
+    if len(show) == 1:    # gõ 1 AI: giữ AI đang hiển thị khác, thay chỗ AI cũ (ưu tiên giữ cột trái)
+        keep = next((a for a in dc.shown_ais() if a != show[0]), None)
+        show = [keep, show[0]] if keep else show
+    if len(show) != 2 or show[0] == show[1] or any(a not in dc.ALL_AIS for a in show):
+        sys.exit(f"Cần đúng 2 AI khác nhau trong: {', '.join(dc.ALL_AIS)}. Ví dụ: use claude chatgpt")
+    if not CONFIG.exists():
+        sys.exit("Chưa có config.toml – chạy: python3 manage.py setup")
+    dc.set_shown_ais(show)
+    remove(LAST_SENT)     # buộc lần chạy sau vẽ + gửi lại lên thẻ
+    print(f"Đã chọn: {' + '.join(a.upper() for a in show)} (cột trái + cột phải)")
+    if "chatgpt" in show:
+        print("  ChatGPT cần Codex CLI đã đăng nhập: codex login  (kiểm tra: manage.py status)")
+    if "gemini" in show:
+        print("  Gemini cần server + userscript đang chạy (kiểm tra: manage.py status)")
+    print("Cập nhật thẻ ngay:  " + venv_cmd("manage.py", "run-now") + "   (nếu chưa cài chạy tự động: " + venv_cmd("main.py") + ")")
+    print("Hoặc đợi lần tự cập nhật kế tiếp (tối đa 30 phút).")
+
+
 def cmd_switch(args) -> None:
     which = args.which
     if which in ("claude", "all"):
@@ -573,6 +618,17 @@ def cmd_switch(args) -> None:
         print("Đăng nhập tài khoản mới (trình duyệt sẽ mở ra) ...")
         subprocess.run([exe, "auth", "login", "--claudeai"])
         remove(CACHE_DIR / "claude.json")
+
+    if which in ("chatgpt", "all"):
+        print("== ChatGPT ==")
+        codex = shutil.which("codex")
+        if codex:
+            subprocess.run([codex, "logout"])
+            print("Đăng nhập tài khoản mới (trình duyệt sẽ mở ra) ...")
+            subprocess.run([codex, "login"])
+        else:
+            print("  Chưa cài Codex CLI -> cài rồi chạy: codex login")
+        remove(CACHE_DIR / "chatgpt.json")
 
     if which in ("gemini", "all"):
         print("== Gemini ==")
@@ -595,8 +651,11 @@ def main() -> None:
     sub.add_parser("install-tasks", help="cài chạy tự động (Windows: Task Scheduler, macOS: launchd, Linux: systemd)").set_defaults(func=cmd_install_tasks)
     sub.add_parser("uninstall-tasks", help="gỡ chạy tự động").set_defaults(func=cmd_uninstall_tasks)
     sub.add_parser("run-now", help="chạy cập nhật ngay").set_defaults(func=cmd_run_now)
+    us = sub.add_parser("use", help="chọn 2 AI hiển thị trên thẻ")
+    us.add_argument("ais", nargs="*", metavar="AI", help="claude / gemini / chatgpt (2 cái; bỏ trống = xem hiện tại)")
+    us.set_defaults(func=cmd_use)
     sw = sub.add_parser("switch-account", help="đổi tài khoản")
-    sw.add_argument("which", nargs="?", choices=["claude", "gemini", "all"], default="all")
+    sw.add_argument("which", nargs="?", choices=["claude", "gemini", "chatgpt", "all"], default="all")
     sw.set_defaults(func=cmd_switch)
     args = p.parse_args()
     args.func(args)

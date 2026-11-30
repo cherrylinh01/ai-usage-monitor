@@ -14,6 +14,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import tomllib
 import time
 import urllib.error
 import urllib.request
@@ -158,6 +159,37 @@ def main() -> int:
     r = run([PY, "manage.py", "new-key"], proj)
     new_cfg = (proj / "config.toml").read_text(encoding="utf-8-sig")
     check(r.returncode == 0 and KEY not in new_cfg and "secret" in new_cfg, "manage.py new-key đổi khoá")
+
+    # ---------- 6. ChatGPT + đổi cặp AI ----------
+    print("\n6. ChatGPT và chọn 2 trong 3 AI")
+    code = (
+        "import fetch_chatgpt as f, json\n"
+        "raw = {'plan_type': 'plus', 'rate_limit': {'primary_window': {'used_percent': 23.6, 'limit_window_seconds': 18000, 'reset_at': 1893456000},"
+        " 'secondary_window': {'used_percent': 61, 'limit_window_seconds': 604800, 'reset_after_seconds': 3600}}}\n"
+        "r = f.parse_usage(raw, {'access_token': 'x'})\n"
+        "print(json.dumps([r['plan'], r['session']['percent'], r['weekly']['percent'], bool(r['session']['resets_at']), bool(r['weekly']['resets_at'])]))\n")
+    r = run([PY, "-c", code], proj)
+    check(r.returncode == 0 and r.stdout.strip() == '["PLUS", 24, 61, true, true]',
+          "fetch_chatgpt.parse_usage: PLUS, 5H 24%, 7D 61%", (r.stdout + r.stderr).strip()[-120:])
+    r = run([PY, "manage.py", "use", "claude", "chatgpt"], proj)
+    cfg = tomllib.loads((proj / "config.toml").read_text(encoding="utf-8-sig"))
+    check(r.returncode == 0 and cfg.get("display", {}).get("show") == ["claude", "chatgpt"] and cfg["gemini"]["secret"],
+          "manage.py use claude chatgpt: ghi [display], giữ nguyên khoá Gemini")
+    r = run([PY, "manage.py", "use", "chatgpt", "chatgpt"], proj)
+    check(r.returncode != 0, "manage.py use từ chối cặp sai (trùng AI)")
+    write_json(proj / "cache" / "chatgpt.json", fake_cache(24, 61))
+    (proj / "run_offline.py").write_text(
+        "import json, sys, fetch_claude, fetch_chatgpt\n"
+        "fetch_claude.get_claude_usage = lambda: json.load(open('cache/claude.json', encoding='utf-8'))\n"
+        "fetch_chatgpt.get_chatgpt_usage = lambda: json.load(open('cache/chatgpt.json', encoding='utf-8'))\n"
+        "import main\n"
+        "sys.exit(main.run(force=False, use_ble=True))\n", encoding="utf-8")
+    before = sent()
+    r = run([PY, "run_offline.py"], proj)
+    check(r.returncode == 0 and sent() == before + 1,
+          "đổi cặp AI -> thẻ được vẽ lại & gửi (dù số liệu cũ không đổi)", f"{before} -> {sent()}")
+    r = run([PY, "run_offline.py"], proj)
+    check(r.returncode == 0 and sent() == before + 1, "cùng cặp, số liệu y hệt -> không gửi lại")
 
     shutil.rmtree(tmp, ignore_errors=True)
     failed = [n for ok, n in results if not ok]
